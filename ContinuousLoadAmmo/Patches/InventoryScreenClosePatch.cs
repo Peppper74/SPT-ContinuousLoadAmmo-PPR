@@ -1,10 +1,10 @@
-﻿using System;
+using System;
 using System.Reflection;
 using ContinuousLoadAmmo.Utils;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace ContinuousLoadAmmo.Patches;
 
@@ -14,26 +14,38 @@ public class InventoryScreenClosePatch : ModulePatch
 
     protected override MethodBase GetTargetMethod()
     {
-        return typeof(InventoryScreen).GetMethod(nameof(InventoryScreen.Close));
+        return typeof(InventoryScreen.InventoryScreenController).GetMethod(
+            nameof(InventoryScreen.InventoryScreenController.CloseAction),
+            BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+        );
     }
 
     /// <summary>
     /// UI, Patch to NOT stop loading ammo on close
     /// </summary>
     [PatchPrefix]
-    protected static void Prefix(ref InventoryController ____inventoryController)
+    protected static void Prefix(InventoryScreen.InventoryScreenController __instance)
     {
         if (!CommonUtils.InRaid) return;
 
-        if (____inventoryController is Player.PlayerInventoryController playerInventoryController)
+        ScreensPatches.BeginInventoryTransition();
+
+        if (__instance.InventoryController is Player.PlayerInventoryController playerInventoryController)
         {
             // It looks like only Load/UnloadMagazine checks for process locked, this should be fine
             playerInventoryController.SetNextProcessLocked(false);
         }
 
         // Skip StopProcesses and SetNextProcessLocked(true) after prefix
-        ____inventoryController = null;
+        __instance.InventoryController = null;
 
         OnInventoryClose?.Invoke();
+    }
+
+    [PatchPostfix]
+    protected static void Postfix()
+    {
+        if (!CommonUtils.InRaid) return;
+        ScreensPatches.EndInventoryTransition();
     }
 }

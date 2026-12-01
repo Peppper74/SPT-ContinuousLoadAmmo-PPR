@@ -1,9 +1,9 @@
 ﻿using System;
-using System.Threading;
 using ContinuousLoadAmmo.Utils;
 using EFT.InventoryLogic;
 using EFT.UI.DragAndDrop;
-using HarmonyLib;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,7 +18,7 @@ public class LoadAmmoUI
     private ItemViewLoadAmmoComponent _itemViewLoadAmmoComponent;
     private Image _magImage;
     private ItemIcon _itemIcon;
-    private Action _imageSubscription;
+    private Il2CppSystem.Action _imageSubscription;
     private TextMeshProUGUI _magValue;
 
     public void Initialize(Transform parent, LoadAmmoController loadAmmoController)
@@ -47,12 +47,22 @@ public class LoadAmmoUI
 
     private void PrepareGameObjects(Transform parent)
     {
-        GameObject loadAmmoObj = new(nameof(LoadAmmoUI), typeof(RectTransform));
+        GameObject loadAmmoObj = new(
+            nameof(LoadAmmoUI),
+            new Il2CppReferenceArray<Il2CppSystem.Type>(new Il2CppSystem.Type[] { Il2CppType.Of<RectTransform>() })
+        );
         _loadUITransform = loadAmmoObj.transform;
         _loadUITransform.SetParent(parent);
         CommonUtils.SetUI(_loadUITransform);
 
-        GameObject imageObj = new(nameof(Image), typeof(RectTransform), typeof(Image));
+        GameObject imageObj = new(
+            nameof(Image),
+            new Il2CppReferenceArray<Il2CppSystem.Type>(new Il2CppSystem.Type[]
+            {
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<Image>()
+            })
+        );
         imageObj.transform.SetParent(_loadUITransform);
         CommonUtils.SetUI(imageObj.transform, new Vector2(0f, -150f), new Vector3(0.25f, 0.25f, 0.25f));
         _magImage = imageObj.GetComponent<Image>();
@@ -80,7 +90,7 @@ public class LoadAmmoUI
 
     private void HandleStart(float oneAmmoDuration, int ammoTotal, int ammoDone)
     {
-        var cts = _itemViewLoadAmmoCtsField(_itemViewLoadAmmoComponent);
+        var cts = _itemViewLoadAmmoComponent._taskCancellation;
         cts?.Dispose();
         _itemViewLoadAmmoComponent.Show(oneAmmoDuration, ammoTotal, ammoDone);
     }
@@ -97,7 +107,7 @@ public class LoadAmmoUI
     {
         _imageSubscription?.Invoke();
         _itemIcon = ItemViewFactory.LoadItemIcon(item);
-        _imageSubscription = _itemIcon?.Changed.Bind(UpdateImage);
+        _imageSubscription = _itemIcon?.Changed.Bind(DelegateSupport.ConvertDelegate<Il2CppSystem.Action>(new Action(UpdateImage)));
     }
 
     private void UpdateImage()
@@ -120,7 +130,7 @@ public class LoadAmmoUI
     {
         if (_itemViewLoadAmmoComponent != null)
         {
-            var cts = _itemViewLoadAmmoCtsField(_itemViewLoadAmmoComponent);
+            var cts = _itemViewLoadAmmoComponent._taskCancellation;
             cts?.Cancel();
             _itemViewLoadAmmoComponent.gameObject.SetActive(false);
         }
@@ -154,6 +164,4 @@ public class LoadAmmoUI
         _loadAmmoController = null;
     }
 
-    private static readonly AccessTools.FieldRef<ItemViewLoadAmmoComponent, CancellationTokenSource> _itemViewLoadAmmoCtsField =
-        AccessTools.FieldRefAccess<ItemViewLoadAmmoComponent, CancellationTokenSource>("_taskCancellation");
 }

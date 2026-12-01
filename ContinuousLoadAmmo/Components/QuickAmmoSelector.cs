@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System;
 using System.Threading.Tasks;
 using Comfort.Common;
 using ContinuousLoadAmmo.Controllers;
@@ -10,6 +11,8 @@ using EFT.InputSystem;
 using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.DragAndDrop;
+using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -17,6 +20,10 @@ namespace ContinuousLoadAmmo.Components;
 
 public class QuickAmmoSelector : InputNode
 {
+    public QuickAmmoSelector(IntPtr pointer) : base(pointer)
+    {
+    }
+
     private readonly List<GridItemView> _ammoViews = [];
     private readonly List<Ammo> _ammoItems = [];
     private readonly HashSet<MongoID> _seenAmmoTplScratch = [];
@@ -47,9 +54,12 @@ public class QuickAmmoSelector : InputNode
     {
         var gameObject = new GameObject(
             nameof(QuickAmmoSelector),
-            typeof(RectTransform),
-            typeof(HorizontalLayoutGroup),
-            typeof(QuickAmmoSelector)
+            new Il2CppReferenceArray<Il2CppSystem.Type>(new Il2CppSystem.Type[]
+            {
+                Il2CppType.Of<RectTransform>(),
+                Il2CppType.Of<HorizontalLayoutGroup>(),
+                Il2CppType.Of<QuickAmmoSelector>()
+            })
         );
         gameObject.transform.SetParent(parent);
 
@@ -77,7 +87,7 @@ public class QuickAmmoSelector : InputNode
     public void Update()
     {
         // Transfer to TranslateCommand, our custom hotkey _may_ not be an ECommand
-        if (Input.GetKeyUp(ContinuousLoadAmmo.QuickLoadHotkey.Value.MainKey))
+        if (Input.GetKeyUp(ContinuousLoadAmmo.QuickLoadHotkey.Value))
         {
             TranslateCommand(ECommand.BeginSpecialInteracting); // No other uses?
         }
@@ -105,7 +115,7 @@ public class QuickAmmoSelector : InputNode
             }
 
             // Select ammo
-            if (Input.GetKeyUp(ContinuousLoadAmmo.QuickLoadHotkey.Value.MainKey)
+            if (Input.GetKeyUp(ContinuousLoadAmmo.QuickLoadHotkey.Value)
                 && command.IsCommand(ECommand.BeginSpecialInteracting)) // Only transferred from update to avoid duplicates
             {
                 SetChosenAmmo(GetSelectedAmmo());
@@ -122,17 +132,19 @@ public class QuickAmmoSelector : InputNode
                 // Cancel on shoot/alt shoot, or quick load key, if loading ammo outside inventory
                 if (command.IsCommand(ECommand.ToggleShooting)
                     || command.IsCommand(ECommand.ToggleAlternativeShooting)
-                    || (Input.GetKeyUp(ContinuousLoadAmmo.QuickLoadHotkey.Value.MainKey)
+                    || (Input.GetKeyUp(ContinuousLoadAmmo.QuickLoadHotkey.Value)
                         && command.IsCommand(ECommand.BeginSpecialInteracting)))
                 {
+                    L.Info($"Stop input received during outside-inventory loading (command={command}, active={_loadAmmoControllerController.IsActive}, inventoryOpen={_loadAmmoControllerController.IsInventoryOpened})");
                     _loadAmmoControllerController.StopLoading();
+                    L.Info($"Stop input handling completed (command={command})");
                     return ETranslateResult.Block;
                 }
 
                 return ETranslateResult.Ignore;
             }
 
-            if (Input.GetKey(ContinuousLoadAmmo.QuickLoadHotkey.Value.MainKey)
+            if (Input.GetKey(ContinuousLoadAmmo.QuickLoadHotkey.Value)
                 && (command.IsCommand(ECommand.ScrollNext) || command.IsCommand(ECommand.ScrollPrevious)))
             {
                 _ = OpenAmmoSelectorAsync();
@@ -140,12 +152,14 @@ public class QuickAmmoSelector : InputNode
             }
         }
 
-        if (Input.GetKeyUp(ContinuousLoadAmmo.QuickLoadHotkey.Value.MainKey)
+        if (Input.GetKeyUp(ContinuousLoadAmmo.QuickLoadHotkey.Value)
             && command.IsCommand(ECommand.BeginSpecialInteracting)) // Only transferred from update to avoid duplicates
         {
             if (_loadAmmoControllerController.IsActive)
             {
+                L.Info($"Quick-load hotkey released during active loading (command={command}, inventoryOpen={_loadAmmoControllerController.IsInventoryOpened})");
                 _loadAmmoControllerController.StopLoading();
+                L.Info($"Quick-load hotkey stop handling completed (command={command})");
                 return ETranslateResult.Block;
             }
 
@@ -166,7 +180,7 @@ public class QuickAmmoSelector : InputNode
         return ETranslateResult.Ignore;
     }
 
-    public override void TranslateAxes(ref float[] axes)
+    public override void TranslateAxes(ref Il2CppStructArray<float> axes)
     {
     }
 

@@ -1,12 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Reflection;
-using System.Threading.Tasks;
 using Comfort.Common;
 using ContinuousLoadAmmo.Utils;
 using EFT.InventoryLogic;
 using HarmonyLib;
-using JetBrains.Annotations;
+using Il2CppInterop.Runtime;
 
 #pragma warning disable VSTHRD003
 
@@ -35,7 +34,6 @@ public class LoadingEndPatches
     /// <summary>
     /// Get all methods implementing <see cref="IMagazineLoadingProcess.Start"/> and patch those
     /// </summary>
-    [UsedImplicitly]
     private static List<MethodBase> TargetMethods()
     {
         var methods = new List<MethodBase>();
@@ -45,9 +43,28 @@ public class LoadingEndPatches
 
         foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
         {
-            foreach (var type in assembly.GetTypes())
+            Type[] types;
+            try
             {
-                if (type.IsInterface || type.IsAbstract)
+                types = assembly.GetTypes();
+            }
+            catch (ReflectionTypeLoadException ex)
+            {
+                // Keep the types that did load; unrelated broken types from another plugin
+                // must not prevent this patch from finding magazine loading implementations.
+                types = ex.Types;
+                foreach (var loaderException in ex.LoaderExceptions)
+                {
+                    if (loaderException is not null)
+                    {
+                        L.Warning($"Could not load some types from {assembly.GetName().Name}: {loaderException.Message}");
+                    }
+                }
+            }
+
+            foreach (var type in types)
+            {
+                if (type is null || type.IsInterface || type.IsAbstract)
                 {
                     continue;
                 }
@@ -60,7 +77,13 @@ public class LoadingEndPatches
                 var startMethodIndex = Array.IndexOf(interfaceMap.InterfaceMethods, interfaceStartMethod);
                 if (startMethodIndex != -1)
                 {
-                    methods.Add(interfaceMap.TargetMethods[startMethodIndex]);
+                    var targetMethod = interfaceMap.TargetMethods[startMethodIndex];
+                    // IL2CPP interface methods can share a native body with thousands of unrelated methods.
+                    // Patch only concrete implementations with their own method bodies.
+                    if (targetMethod.DeclaringType?.IsInterface != true)
+                    {
+                        methods.Add(targetMethod);
+                    }
                 }
             }
         }
@@ -72,15 +95,17 @@ public class LoadingEndPatches
         return methods;
     }
 
-    [UsedImplicitly]
-    public static void Postfix(Task<IResult> __result)
+    public static void Postfix(Il2CppSystem.Threading.Tasks.Task<IResult> __result)
     {
-        _ = WaitForEndAsync(__result);
-    }
+        if (__result is null)
+        {
+            OnLoadingEnd?.Invoke();
+            return;
+        }
 
-    private static async Task WaitForEndAsync(Task<IResult> __result)
-    {
-        await __result;
-        OnLoadingEnd?.Invoke();
+        var continuation = DelegateSupport.ConvertDelegate<Il2CppSystem.Action<Il2CppSystem.Threading.Tasks.Task<IResult>>>(
+            new Action<Il2CppSystem.Threading.Tasks.Task<IResult>>(_ => OnLoadingEnd?.Invoke())
+        );
+        __result.ContinueWith(continuation);
     }
 }

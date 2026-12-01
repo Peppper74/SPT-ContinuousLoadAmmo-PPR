@@ -1,16 +1,58 @@
-﻿using System.Reflection;
+using System.Reflection;
 using ContinuousLoadAmmo.Utils;
 using EFT;
 using EFT.InventoryLogic;
 using EFT.UI;
 using EFT.UI.Map;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace ContinuousLoadAmmo.Patches;
 
 public static class ScreensPatches
 {
     private static bool _toSkip;
+    private static int _inventoryTransitionDepth;
+    private static int _explicitStopDepth;
+    private static bool _preserveLoadAcrossInventoryTransition;
+
+    public static void BeginInventoryTransition()
+    {
+        _inventoryTransitionDepth++;
+        if (RegisterPlayerPatch.IsLoadingActive)
+        {
+            // The game may call StopProcesses asynchronously, after the patched UI
+            // method has returned. Keep the guard until this load actually ends.
+            _preserveLoadAcrossInventoryTransition = true;
+        }
+        L.Info($"Inventory UI transition entered (depth={_inventoryTransitionDepth}, loadingActive={RegisterPlayerPatch.IsLoadingActive})");
+    }
+
+    public static void BeginExplicitStop() => _explicitStopDepth++;
+
+    public static void EndExplicitStop()
+    {
+        if (_explicitStopDepth > 0)
+        {
+            _explicitStopDepth--;
+        }
+    }
+
+    public static void ClearLoadPreservation()
+    {
+        _preserveLoadAcrossInventoryTransition = false;
+    }
+
+    private static bool ShouldPreserveActiveLoad =>
+        _preserveLoadAcrossInventoryTransition && RegisterPlayerPatch.IsLoadingActive && _explicitStopDepth == 0;
+
+    public static void EndInventoryTransition()
+    {
+        if (_inventoryTransitionDepth > 0)
+        {
+            _inventoryTransitionDepth--;
+        }
+        L.Info($"Inventory UI transition exited (depth={_inventoryTransitionDepth})");
+    }
 
     private static void Pre()
     {
@@ -95,8 +137,8 @@ public static class ScreensPatches
             return typeof(InventoryPlayerModelWithStatsWindow).GetMethod(
                 nameof(InventoryPlayerModelWithStatsWindow.Show),
                 [
-                    typeof(IProfileDataContainer), typeof(int), typeof(EMemberCategory), typeof(ProfileStats), typeof(PlayerVisualRepresentation),
-                    typeof(InventoryController), typeof(bool),
+                    typeof(IPlayerProfileDataContainer), typeof(IEftSession), typeof(int), typeof(EMemberCategory), typeof(ProfileStats),
+                    typeof(PlayerVisualRepresentation), typeof(InventoryController), typeof(bool), typeof(string), typeof(bool), typeof(bool),
                 ]
             );
         }
@@ -145,13 +187,48 @@ public static class ScreensPatches
         }
 
         [PatchPrefix]
-        protected static bool Prefix()
+        protected static bool Prefix(Player.PlayerInventoryController __instance)
         {
-            if (_toSkip)
+            if (_toSkip && _explicitStopDepth == 0)
             {
+                L.Info("StopProcesses skipped during an inventory tab transition");
                 return false;
             }
+
+            if (ShouldPreserveActiveLoad)
+            {
+                L.Info($"StopProcesses skipped to preserve active load across inventory transition (depth={_inventoryTransitionDepth}, activeProcess={__instance._loadProcess is not null})");
+                return false;
+            }
+
+            L.Info($"StopProcesses allowed (inventoryTransitionDepth={_inventoryTransitionDepth}, loadingActive={RegisterPlayerPatch.IsLoadingActive})");
             return true;
+        }
+    }
+
+    /// <summary>
+    /// Keep an active magazine load running while the raid inventory or a loot container opens.
+    /// </summary>
+    public class InventoryScreenOpenPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return typeof(EftGamePlayerOwner).GetMethod(
+                "ShowInventoryScreen",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+            );
+        }
+
+        [PatchPrefix]
+        protected static void Prefix()
+        {
+            ScreensPatches.BeginInventoryTransition();
+        }
+
+        [PatchPostfix]
+        protected static void Postfix()
+        {
+            ScreensPatches.EndInventoryTransition();
         }
     }
 
@@ -170,8 +247,9 @@ public static class ScreensPatches
         [PatchPrefix]
         protected static bool Prefix()
         {
-            if (_toSkip)
+            if ((_toSkip && _explicitStopDepth == 0) || ShouldPreserveActiveLoad)
             {
+                L.Info("MultiSelect StopLoading skipped during an inventory screen transition");
                 return false;
             }
             return true;

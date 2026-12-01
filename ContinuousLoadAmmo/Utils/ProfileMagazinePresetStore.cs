@@ -1,11 +1,11 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Text.Json;
 using EFT;
 using EFT.Builds;
-using Newtonsoft.Json;
-using SPT.Reflection.Utils;
+using SPTushonka.Reflection.Utils;
 
 namespace ContinuousLoadAmmo.Utils;
 
@@ -58,7 +58,7 @@ public static class ProfileMagazinePresetStore
         {
             var json = File.ReadAllText(_pathToStoreFile);
 
-            _profileLastMagPresets = JsonConvert.DeserializeObject<ProfileLastMagPresets>(json);
+            _profileLastMagPresets = JsonSerializer.Deserialize<ProfileLastMagPresets>(json) ?? new ProfileLastMagPresets();
         }
         catch (Exception ex)
         {
@@ -70,7 +70,7 @@ public static class ProfileMagazinePresetStore
     {
         try
         {
-            var json = JsonConvert.SerializeObject(_profileLastMagPresets);
+            var json = JsonSerializer.Serialize(_profileLastMagPresets);
             File.WriteAllText(_pathToStoreFile, json);
         }
         catch (Exception ex)

@@ -1,15 +1,16 @@
-﻿using System.Reflection;
+using System.Reflection;
 using ContinuousLoadAmmo.Components;
 using ContinuousLoadAmmo.Controllers;
 using ContinuousLoadAmmo.Utils;
 using EFT;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 
 namespace ContinuousLoadAmmo.Patches;
 
 public class RegisterPlayerPatch : ModulePatch
 {
     private static LoadAmmoController _loadAmmoController;
+    internal static bool IsLoadingActive => _loadAmmoController?.IsActive == true;
 
     protected override MethodBase GetTargetMethod()
     {

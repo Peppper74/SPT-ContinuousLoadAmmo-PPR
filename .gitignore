@@ -430,3 +430,6 @@ FodyWeavers.xsd
 *.sln.iml
 .idea
 .run
+
+# Local .NET SDK used for this checkout
+.dotnet-cli/

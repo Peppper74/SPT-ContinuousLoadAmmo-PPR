@@ -1,19 +1,22 @@
-﻿using BepInEx;
+using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP;
 using Comfort.Common;
 using ContinuousLoadAmmo.Models;
 using ContinuousLoadAmmo.Patches;
 using ContinuousLoadAmmo.Utils;
 using EFT;
-using SPT.Reflection.Patching;
+using Il2CppInterop.Runtime.Injection;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
 namespace ContinuousLoadAmmo;
 
 [BepInPlugin("com.ozen.continuousloadammo", "Continuous Load Ammo", "1.2.0")]
+[BepInDependency("com.sptushonka.core", "5.0.0")]
 [BepInDependency("com.tyfon.uifixes", BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency("com.fika.core", BepInDependency.DependencyFlags.SoftDependency)]
-public class ContinuousLoadAmmo : BaseUnityPlugin
+public class ContinuousLoadAmmo : BasePlugin
 {
     private PatchManager _patchManager;
 
@@ -23,11 +26,14 @@ public class ContinuousLoadAmmo : BaseUnityPlugin
     public static ConfigEntry<bool> MagPresetFallback { get; private set; }
     public static ConfigEntry<bool> QuickLoadNotify { get; private set; }
     public static ConfigEntry<QuickLoadMode> QuickLoadMode { get; private set; }
-    public static ConfigEntry<KeyboardShortcut> QuickLoadHotkey { get; private set; }
+    public static ConfigEntry<KeyCode> QuickLoadHotkey { get; private set; }
+    public static ConfigEntry<bool> HolsterWeapon { get; private set; }
 
-    public void Awake()
+    public override void Load()
     {
-        L.SetLogger(Logger);
+        L.SetLogger(Log);
+        ClassInjector.RegisterTypeInIl2Cpp<Components.QuickAmmoSelector>();
+        MainThread.Initialize();
 
         SpeedLimit = Config.Bind(
             "General",
@@ -37,6 +43,16 @@ public class ContinuousLoadAmmo : BaseUnityPlugin
                 "The speed limit, as a percentage of the walk speed, set to the player while loading ammo",
                 new AcceptableValueRange<float>(0f, 1f),
                 new ConfigurationManagerAttributes { Order = 6, ShowRangeAsPercent = true }
+            )
+        );
+        HolsterWeapon = Config.Bind(
+            "General",
+            "Holster Weapon",
+            true,
+            new ConfigDescription(
+                "Put the weapon away while loading ammo outside the inventory, and take it back out when loading ends",
+                null,
+                new ConfigurationManagerAttributes { Order = 7 }
             )
         );
         ReachableOnly = Config.Bind(
@@ -72,7 +88,7 @@ public class ContinuousLoadAmmo : BaseUnityPlugin
         QuickLoadHotkey = Config.Bind(
             "Quick Load",
             "Hotkey",
-            new KeyboardShortcut(KeyCode.K),
+            KeyCode.K,
             new ConfigDescription("Key used to load ammo outside the inventory", null, new ConfigurationManagerAttributes { Order = 2 })
         );
         QuickLoadMode = Config.Bind(
@@ -116,7 +132,7 @@ public class ContinuousLoadAmmo : BaseUnityPlugin
     }
 
 #if DEBUG
-    public void OnDestroy()
+    public override bool Unload()
     {
         _patchManager.DisablePatches();
         LoadingEndPatches.Disable();
@@ -127,6 +143,7 @@ public class ContinuousLoadAmmo : BaseUnityPlugin
         }
 
         RegisterPlayerPatch.DisposeLoadAmmoController();
+        return true;
     }
 #endif
 }
